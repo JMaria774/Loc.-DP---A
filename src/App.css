@@ -20,8 +20,11 @@
   z-index: 100;
 }
 
-.topbar-spacer {
-  min-width: 0;
+.topbar h1 {
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--accent);
 }
 
 .toggle-btn {
@@ -117,8 +120,8 @@
   .topbar {
     grid-template-columns: 1fr auto;
   }
-  .topbar-spacer {
-    display: none;
+  .topbar h1 {
+    font-size: 0.92rem;
   }
   .info-strip {
     gap: 0.5rem;
