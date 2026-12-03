@@ -4,7 +4,7 @@
  *
  * Implementation based on equations 3.1–3.7 of the reference article.
  * Extended with an empirical path-loss exponent n.
- *
+ * 
  * Breakpoint:
  * Rb = 4 * ht * hr / lambda
  *
