@@ -62,10 +62,10 @@ const ENVIRONMENTS = {
 };
 
 const DEFAULT_ANCHORS = [
-  { id: 1, label: 'A1', x: 15, y: 15 },
-  { id: 2, label: 'A2', x: 85, y: 15 },
-  { id: 3, label: 'A3', x: 85, y: 65 },
-  { id: 4, label: 'A4', x: 15, y: 65 },
+  { id: 1, label: 'A1', x: 15, y: 15, Gr: 0, hr: 2, customGr: false, customHr: false },
+  { id: 2, label: 'A2', x: 85, y: 15, Gr: 0, hr: 2, customGr: false, customHr: false },
+  { id: 3, label: 'A3', x: 85, y: 65, Gr: 0, hr: 2, customGr: false, customHr: false },
+  { id: 4, label: 'A4', x: 15, y: 65, Gr: 0, hr: 2, customGr: false, customHr: false },
 ];
 
 const DEFAULT_TRACKED = { x: 50, y: 40 };
@@ -163,6 +163,7 @@ export default function SpatialSimulator({
           return prev.slice(0, count);
         }
         const next = [...prev];
+        const firstAnchor = prev[0] || { Gr: 0, hr: 2 };
         for (let i = prev.length; i < count; i++) {
           const pos = generateDefaultAnchorPos(i, areaWidth, areaHeight);
           next.push({
@@ -170,6 +171,10 @@ export default function SpatialSimulator({
             label: `A${i + 1}`,
             x: pos.x,
             y: pos.y,
+            Gr: firstAnchor.Gr,
+            hr: firstAnchor.hr,
+            customGr: false,
+            customHr: false,
           });
         }
         return next;
@@ -197,6 +202,27 @@ export default function SpatialSimulator({
     },
     [areaWidth, areaHeight]
   );
+
+  // Update a specific anchor's Gr or hr (A1 propagates to non-customized anchors)
+  const handleAnchorPropChange = useCallback((id, prop, rawVal) => {
+    const customFlag = prop === 'Gr' ? 'customGr' : 'customHr';
+    setAnchors((prev) =>
+      prev.map((a) => {
+        if (a.id === id) {
+          return {
+            ...a,
+            [prop]: rawVal,
+            ...(id !== 1 ? { [customFlag]: true } : {}),
+          };
+        }
+        if (id === 1 && !a[customFlag]) {
+          return { ...a, [prop]: rawVal };
+        }
+        return a;
+      })
+    );
+    setSimResult(null);
+  }, []);
 
   // Update tracked node coordinate
   const handleTrackedCoordChange = useCallback(
@@ -331,6 +357,8 @@ export default function SpatialSimulator({
       for (const a of anchors) {
         const ax = parseFloat(a.x);
         const ay = parseFloat(a.y);
+        const aGr = parseFloat(a.Gr);
+        const aHr = parseFloat(a.hr);
         if (
           Number.isNaN(ax) ||
           Number.isNaN(ay) ||
@@ -344,7 +372,15 @@ export default function SpatialSimulator({
           );
           return;
         }
-        validAnchors.push({ ...a, x: ax, y: ay });
+        if (Number.isNaN(aGr)) {
+          setErrorMsg(`Ganho inválido para a antena ${a.label}.`);
+          return;
+        }
+        if (Number.isNaN(aHr) || aHr <= 0) {
+          setErrorMsg(`A altura (hr) da antena ${a.label} deve ser positiva.`);
+          return;
+        }
+        validAnchors.push({ ...a, x: ax, y: ay, Gr: aGr, hr: aHr });
       }
 
       const modelError = validateTwoRayParams();
@@ -701,32 +737,7 @@ export default function SpatialSimulator({
 
           {sidebarTab === 'antennas' && (
             <>
-              <p className="section-title">Parâmetros das Antenas Receptoras</p>
-              <ParameterInput
-                id="sp-Gr"
-                label="Ganho do receptor (Gr)"
-                unit="dB"
-                value={params.Gr}
-                onChange={(v) => {
-                  onParamChange('Gr', v);
-                  setSimResult(null);
-                }}
-                tooltip="Ganho das antenas receptoras (Anchor Nodes) em relação a uma antena isotrópica."
-              />
-
-              <ParameterInput
-                id="sp-hr"
-                label="Altura das antenas receptoras (hr)"
-                unit="m"
-                value={params.hr}
-                onChange={(v) => {
-                  onParamChange('hr', v);
-                  setSimResult(null);
-                }}
-                tooltip="Altura das antenas receptoras (Anchor Nodes) em relação ao solo."
-              />
-
-              <p className="section-title">Coordenadas dos Anchor Nodes</p>
+              <p className="section-title">Antenas Receptoras (Anchor Nodes)</p>
               <div className="anchor-count-row">
                 <label htmlFor="anchorCount">Número de antenas:</label>
                 <input
@@ -740,32 +751,93 @@ export default function SpatialSimulator({
                 />
               </div>
 
+              <p className="propagation-hint">
+                O ganho (Gr) e a altura (hr) de <strong>A1</strong> são aplicados
+                por padrão às demais antenas, mas você pode alterá-los
+                individualmente em cada antena.
+              </p>
+
               <div className="anchor-list">
                 {anchors.map((anchor) => (
-                  <div key={anchor.id} className="anchor-item">
-                    <span className="anchor-badge">{anchor.label}</span>
-                    <input
-                      type="number"
-                      aria-label={`${anchor.label} X`}
-                      min="0"
-                      max={areaWidth}
-                      step="0.01"
-                      value={anchor.x}
-                      onChange={(e) =>
-                        handleAnchorCoordChange(anchor.id, 'x', e.target.value)
-                      }
-                    />
-                    <input
-                      type="number"
-                      aria-label={`${anchor.label} Y`}
-                      min="0"
-                      max={areaHeight}
-                      step="0.01"
-                      value={anchor.y}
-                      onChange={(e) =>
-                        handleAnchorCoordChange(anchor.id, 'y', e.target.value)
-                      }
-                    />
+                  <div key={anchor.id} className="anchor-card">
+                    <div className="anchor-card-header">
+                      <span className="anchor-badge">{anchor.label}</span>
+                      {anchor.id === 1 && (
+                        <span className="anchor-default-tag">Padrão</span>
+                      )}
+                    </div>
+
+                    <div className="anchor-fields-grid">
+                      <label className="anchor-mini-field">
+                        <span>X (m)</span>
+                        <input
+                          type="number"
+                          aria-label={`${anchor.label} X`}
+                          min="0"
+                          max={areaWidth}
+                          step="0.01"
+                          value={anchor.x}
+                          onChange={(e) =>
+                            handleAnchorCoordChange(
+                              anchor.id,
+                              'x',
+                              e.target.value
+                            )
+                          }
+                        />
+                      </label>
+                      <label className="anchor-mini-field">
+                        <span>Y (m)</span>
+                        <input
+                          type="number"
+                          aria-label={`${anchor.label} Y`}
+                          min="0"
+                          max={areaHeight}
+                          step="0.01"
+                          value={anchor.y}
+                          onChange={(e) =>
+                            handleAnchorCoordChange(
+                              anchor.id,
+                              'y',
+                              e.target.value
+                            )
+                          }
+                        />
+                      </label>
+                      <label className="anchor-mini-field">
+                        <span>Gr (dB)</span>
+                        <input
+                          type="number"
+                          aria-label={`${anchor.label} Gr`}
+                          step="any"
+                          value={anchor.Gr}
+                          onChange={(e) =>
+                            handleAnchorPropChange(
+                              anchor.id,
+                              'Gr',
+                              e.target.value
+                            )
+                          }
+                        />
+                      </label>
+                      <label className="anchor-mini-field">
+                        <span>hr (m)</span>
+                        <input
+                          type="number"
+                          aria-label={`${anchor.label} hr`}
+                          min="0.01"
+                          step="any"
+                          value={anchor.hr}
+                          onChange={(e) =>
+                            handleAnchorPropChange(
+                              anchor.id,
+                              'hr',
+                              e.target.value
+                            )
+                          }
+                        />
+                      </label>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -1023,6 +1095,7 @@ export default function SpatialSimulator({
                   <tr>
                     <th>Antena</th>
                     <th>Coordenadas (X, Y)</th>
+                    <th>Gr / hr</th>
                     <th>Distância Horizontal (d)</th>
                     <th>Potência Recebida (Pr)</th>
                     <th>Fator Multipercurso (|F|²)</th>
@@ -1040,6 +1113,9 @@ export default function SpatialSimulator({
                         </td>
                         <td>
                           ({a.x.toFixed(2)} m, {a.y.toFixed(2)} m)
+                        </td>
+                        <td>
+                          {a.Gr.toFixed(1)} dB / {a.hr.toFixed(2)} m
                         </td>
                         <td>{a.distance.toFixed(2)} m</td>
                         <td className="pr-cell">
