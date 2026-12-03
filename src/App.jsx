@@ -285,10 +285,7 @@ const prAtR = breakpointCalc.Pr[0];
     <div className="app-root">
       {/* Top Bar */}
       <div className="topbar">
-        <h1>
-          Two-Ray Ground Reflection&nbsp;
-          <span>— Modelo de Dois Raios</span>
-        </h1>
+        <div className="topbar-spacer" aria-hidden="true" />
 
         <div className="simulator-tabs" role="tablist">
           <button
