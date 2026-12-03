@@ -283,37 +283,50 @@ export function calcTwoRayVsHeight(
 // --------------------------------------------------
 
 export function calcSpatialTwoRay(params, trackedNode, anchorNodes) {
-  const distances = anchorNodes.map((anchor) => {
-    const dx = anchor.x - trackedNode.x;
-    const dy = anchor.y - trackedNode.y;
-    const dist = Math.hypot(dx, dy);
-    return Math.max(dist, 0.01);
-  });
+  const lambda = calcWavelength(params.f);
 
-  const modelResult = calcTwoRayModel(params, distances);
-
-  const anchors = anchorNodes.map((anchor, index) => {
+  const anchors = anchorNodes.map((anchor) => {
     const dx = anchor.x - trackedNode.x;
     const dy = anchor.y - trackedNode.y;
     const exactDistance = Math.hypot(dx, dy);
+    const safeDistance = Math.max(exactDistance, 0.01);
+
+    const anchorGr =
+      anchor.Gr !== undefined && anchor.Gr !== null ? anchor.Gr : params.Gr;
+    const anchorHr =
+      anchor.hr !== undefined && anchor.hr !== null ? anchor.hr : params.hr;
+
+    const anchorParams = {
+      ...params,
+      Gr: anchorGr,
+      hr: anchorHr,
+    };
+
+    const modelResult = calcTwoRayModel(anchorParams, [safeDistance]);
 
     return {
       id: anchor.id,
       label: anchor.label,
       x: anchor.x,
       y: anchor.y,
+      Gr: anchorGr,
+      hr: anchorHr,
       distance: exactDistance,
-      Pr: modelResult.Pr[index],
-      F: modelResult.F[index],
-      Gamma: modelResult.Gamma[index],
-      d1: modelResult.d1[index],
-      d2: modelResult.d2[index],
+      breakpoint: modelResult.breakpoint,
+      Pr: modelResult.Pr[0],
+      F: modelResult.F[0],
+      Gamma: modelResult.Gamma[0],
+      d1: modelResult.d1[0],
+      d2: modelResult.d2[0],
     };
   });
 
+  const referenceHr =
+    anchors.length > 0 ? anchors[0].hr : params.hr;
+
   return {
-    lambda: modelResult.lambda,
-    breakpoint: modelResult.breakpoint,
+    lambda,
+    breakpoint: calcBreakpoint(params.ht, referenceHr, lambda),
     anchors,
   };
 }
