@@ -12,7 +12,7 @@ O programa pode ser utilizado diretamente pelo navegador, sem necessidade de ins
 
  https://jmaria774.github.io/Loc.-DP---A/
 
-Teste: https://jmaria774.github.io/Teste---Loc.-DP/ 
+
 ## Tecnologias utilizadas
 
 - React
