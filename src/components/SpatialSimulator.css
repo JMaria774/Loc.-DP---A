@@ -1,0 +1,362 @@
+/* Spatial Simulator Styles */
+.coord-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.coord-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.coord-field label {
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.coord-field input {
+  width: 100%;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: 0.84rem;
+}
+
+.coord-field input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.anchor-count-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.65rem;
+}
+
+.anchor-count-row label {
+  font-size: 0.8rem;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.anchor-count-row input {
+  width: 72px;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.anchor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  max-height: 280px;
+  overflow-y: auto;
+  padding-right: 0.2rem;
+}
+
+.anchor-item {
+  display: grid;
+  grid-template-columns: 44px 1fr 1fr;
+  gap: 0.4rem;
+  align-items: center;
+  padding: 0.3rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.anchor-item.selected {
+  border-color: var(--accent);
+  background: var(--input-bg);
+}
+
+.anchor-badge {
+  padding: 0.35rem 0.25rem;
+  border: none;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.anchor-item input {
+  width: 100%;
+  padding: 0.35rem 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: 0.8rem;
+}
+
+/* Main interactive area card */
+.spatial-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.spatial-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.mode-toggle {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.mode-btn {
+  padding: 0.48rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.mode-btn:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.mode-btn.active.tracked {
+  background: var(--accent2);
+  border-color: var(--accent2);
+  color: #fff;
+}
+
+.mode-btn.active.anchor {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.anchor-selector {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.anchor-selector select {
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: 0.8rem;
+}
+
+.spatial-canvas-wrap {
+  padding: 0.75rem 1rem 0.25rem;
+  display: flex;
+  justify-content: center;
+}
+
+.spatial-svg {
+  width: 100%;
+  max-width: 780px;
+  height: auto;
+  cursor: crosshair;
+  user-select: none;
+}
+
+.spatial-rect-bg {
+  fill: var(--bg);
+}
+
+.spatial-rect-border {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.spatial-grid-line {
+  stroke: var(--border);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+}
+
+.spatial-axis-text {
+  fill: var(--muted);
+  font-size: 11px;
+  font-family: 'Segoe UI', sans-serif;
+}
+
+.spatial-link {
+  stroke: var(--muted);
+  stroke-width: 1.3;
+  stroke-dasharray: 5 5;
+  opacity: 0.45;
+}
+
+.spatial-link.simulated {
+  stroke: var(--accent);
+  stroke-width: 1.8;
+  opacity: 0.75;
+}
+
+.spatial-link-label {
+  fill: var(--text);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.tracked-pulse {
+  fill: var(--accent2);
+  opacity: 0.22;
+}
+
+.tracked-dot {
+  fill: var(--accent2);
+  stroke: #fff;
+  stroke-width: 2;
+}
+
+.tracked-label {
+  fill: var(--accent2);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.spatial-anchor-node {
+  cursor: pointer;
+}
+
+.anchor-dot {
+  fill: var(--accent);
+  stroke: #fff;
+  stroke-width: 2;
+}
+
+.anchor-dot.selected {
+  stroke: #ffd43b;
+  stroke-width: 3;
+}
+
+.anchor-dot.best {
+  fill: #12b886;
+}
+
+.anchor-dot-text {
+  fill: #fff;
+  font-size: 9px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.anchor-pr-pill {
+  fill: var(--surface);
+  stroke: var(--accent);
+  stroke-width: 1;
+}
+
+.anchor-pr-pill.best {
+  stroke: #12b886;
+}
+
+.anchor-pr-text {
+  fill: var(--text);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+/* Results table card */
+.spatial-results-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  padding: 1rem 1.25rem;
+}
+
+.results-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.results-header h3 {
+  font-size: 0.95rem;
+  color: var(--text);
+}
+
+.results-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  background: rgba(18, 184, 134, 0.16);
+  color: #12b886;
+}
+
+.results-empty {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.results-table-wrap {
+  overflow-x: auto;
+}
+
+.results-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.results-table th,
+.results-table td {
+  text-align: left;
+  padding: 0.6rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.results-table th {
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.results-table tr.best-row {
+  background: rgba(18, 184, 134, 0.08);
+}
+
+.pr-cell {
+  font-weight: 700;
+  color: var(--accent);
+}
