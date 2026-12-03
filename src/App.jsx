@@ -285,7 +285,7 @@ const prAtR = breakpointCalc.Pr[0];
     <div className="app-root">
       {/* Top Bar */}
       <div className="topbar">
-        <div className="topbar-spacer" aria-hidden="true" />
+        <h1>Modelo de Dois Raios</h1>
 
         <div className="simulator-tabs" role="tablist">
           <button
