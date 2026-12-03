@@ -4,6 +4,63 @@ import KPI from './KPI';
 import { calcSpatialTwoRay } from '../calculations/doisRaios';
 import './SpatialSimulator.css';
 
+const ENVIRONMENTS = {
+  open: {
+    label: 'Área aberta / rural',
+    min: 2.0,
+    max: 2.0,
+    value: 2.0,
+  },
+  los: {
+    label: 'Edifício com visada (LOS)',
+    min: 1.6,
+    max: 1.8,
+    value: 1.7,
+  },
+  warehouse: {
+    label: 'Armazém',
+    min: 1.8,
+    max: 1.8,
+    value: 1.8,
+  },
+  paperFactory: {
+    label: 'Fábrica de papel / cereais',
+    min: 1.8,
+    max: 1.8,
+    value: 1.8,
+  },
+  conference: {
+    label: 'Sala de conferência',
+    min: 2.09,
+    max: 2.09,
+    value: 2.09,
+  },
+  supermarket: {
+    label: 'Supermercado',
+    min: 2.2,
+    max: 2.2,
+    value: 2.2,
+  },
+  factoryNlos: {
+    label: 'Fábrica sem visada (NLOS)',
+    min: 2.0,
+    max: 3.0,
+    value: 2.5,
+  },
+  residential: {
+    label: 'Ambiente residencial',
+    min: 2.8,
+    max: 2.8,
+    value: 2.8,
+  },
+  officeNlos: {
+    label: 'Escritório sem visada (NLOS)',
+    min: 2.7,
+    max: 4.3,
+    value: 3.5,
+  },
+};
+
 const DEFAULT_ANCHORS = [
   { id: 1, label: 'A1', x: 15, y: 15 },
   { id: 2, label: 'A2', x: 85, y: 15 },
@@ -46,12 +103,16 @@ export default function SpatialSimulator({
   const [anchors, setAnchors] = useState(DEFAULT_ANCHORS);
   const [trackedNode, setTrackedNode] = useState(DEFAULT_TRACKED);
 
-  // Placement mode: 'tracked' | 'anchor'
-  const [placementMode, setPlacementMode] = useState('tracked');
-  const [selectedAnchorId, setSelectedAnchorId] = useState(1);
+  // Drag state: null | { type: 'tracked' } | { type: 'anchor', id: number }
+  const [draggingTarget, setDraggingTarget] = useState(null);
 
-  // Sidebar sub-tab: 'nodes' | 'model'
-  const [sidebarTab, setSidebarTab] = useState('nodes');
+  // Sidebar sub-tab: 'source' | 'ground' | 'antennas'
+  const [sidebarTab, setSidebarTab] = useState('source');
+
+  // Path-loss exponent n reference mode
+  const [nMode, setNMode] = useState('reference');
+  const [environment, setEnvironment] = useState('open');
+  const selectedEnvironment = ENVIRONMENTS[environment];
 
   // Simulation result & error
   const [simResult, setSimResult] = useState(null);
@@ -62,6 +123,36 @@ export default function SpatialSimulator({
   const areaWidth = Math.max(1, parseFloat(areaSize.width) || 100);
   const areaHeight = Math.max(1, parseFloat(areaSize.height) || 80);
 
+  // SVG geometry constants
+  const vbWidth = 700;
+  const vbHeight = 500;
+  const padLeft = 52;
+  const padRight = 24;
+  const padTop = 24;
+  const padBottom = 42;
+  const plotW = vbWidth - padLeft - padRight;
+  const plotH = vbHeight - padTop - padBottom;
+
+  const clientToMeters = useCallback(
+    (clientX, clientY) => {
+      const svg = svgRef.current;
+      if (!svg) return null;
+
+      const rect = svg.getBoundingClientRect();
+      const clickVbX = ((clientX - rect.left) / rect.width) * vbWidth;
+      const clickVbY = ((clientY - rect.top) / rect.height) * vbHeight;
+
+      const normX = clamp((clickVbX - padLeft) / plotW, 0, 1);
+      const normY = clamp(1 - (clickVbY - padTop) / plotH, 0, 1);
+
+      return {
+        x: round2(normX * areaWidth),
+        y: round2(normY * areaHeight),
+      };
+    },
+    [areaWidth, areaHeight, plotW, plotH]
+  );
+
   // Update number of anchor nodes
   const handleAnchorCountChange = useCallback(
     (rawCount) => {
@@ -69,11 +160,7 @@ export default function SpatialSimulator({
       setAnchors((prev) => {
         if (count === prev.length) return prev;
         if (count < prev.length) {
-          const sliced = prev.slice(0, count);
-          if (!sliced.some((a) => a.id === selectedAnchorId)) {
-            setSelectedAnchorId(sliced[0].id);
-          }
-          return sliced;
+          return prev.slice(0, count);
         }
         const next = [...prev];
         for (let i = prev.length; i < count; i++) {
@@ -89,7 +176,7 @@ export default function SpatialSimulator({
       });
       setSimResult(null);
     },
-    [areaWidth, areaHeight, selectedAnchorId]
+    [areaWidth, areaHeight]
   );
 
   // Update a specific anchor's coordinate
@@ -103,7 +190,7 @@ export default function SpatialSimulator({
             return { ...a, [axis]: rawVal };
           }
           const max = axis === 'x' ? areaWidth : areaHeight;
-          return { ...a, [axis]: clamp(num, 0, max) };
+          return { ...a, [axis]: round2(clamp(num, 0, max)) };
         })
       );
       setSimResult(null);
@@ -119,53 +206,97 @@ export default function SpatialSimulator({
         setTrackedNode((prev) => ({ ...prev, [axis]: rawVal }));
       } else {
         const max = axis === 'x' ? areaWidth : areaHeight;
-        setTrackedNode((prev) => ({ ...prev, [axis]: clamp(num, 0, max) }));
+        setTrackedNode((prev) => ({
+          ...prev,
+          [axis]: round2(clamp(num, 0, max)),
+        }));
       }
       setSimResult(null);
     },
     [areaWidth, areaHeight]
   );
 
-  // Handle click inside the rectangular SVG area
-  const handleAreaClick = useCallback(
+  // Environment / n handlers
+  const handleEnvironmentChange = useCallback(
+    (key) => {
+      setEnvironment(key);
+      onParamChange('n', ENVIRONMENTS[key].value);
+      setSimResult(null);
+    },
+    [onParamChange]
+  );
+
+  const handleModeChange = useCallback(
+    (mode) => {
+      setNMode(mode);
+      if (mode === 'reference') {
+        onParamChange('n', selectedEnvironment.value);
+        setSimResult(null);
+      }
+    },
+    [onParamChange, selectedEnvironment.value]
+  );
+
+  const handleReferenceValueChange = useCallback(
+    (value) => {
+      const n = parseFloat(value);
+      if (
+        !Number.isNaN(n) &&
+        n >= selectedEnvironment.min &&
+        n <= selectedEnvironment.max
+      ) {
+        onParamChange('n', value);
+        setSimResult(null);
+      }
+    },
+    [onParamChange, selectedEnvironment.min, selectedEnvironment.max]
+  );
+
+  // Fluid drag handlers on SVG
+  const startDrag = useCallback((e, target) => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (svgRef.current && svgRef.current.setPointerCapture) {
+      try {
+        svgRef.current.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore if pointer capture is unavailable
+      }
+    }
+    setDraggingTarget(target);
+  }, []);
+
+  const handlePointerMove = useCallback(
     (e) => {
-      const svg = svgRef.current;
-      if (!svg) return;
+      if (!draggingTarget) return;
+      const pos = clientToMeters(e.clientX, e.clientY);
+      if (!pos) return;
 
-      const rect = svg.getBoundingClientRect();
-      // SVG inner plot margins (in viewBox units)
-      const padLeft = 52;
-      const padRight = 24;
-      const padTop = 24;
-      const padBottom = 42;
-      const vbWidth = 700;
-      const vbHeight = 500;
-
-      const plotW = vbWidth - padLeft - padRight;
-      const plotH = vbHeight - padTop - padBottom;
-
-      const clickVbX = ((e.clientX - rect.left) / rect.width) * vbWidth;
-      const clickVbY = ((e.clientY - rect.top) / rect.height) * vbHeight;
-
-      const normX = clamp((clickVbX - padLeft) / plotW, 0, 1);
-      const normY = clamp(1 - (clickVbY - padTop) / plotH, 0, 1);
-
-      const xMeters = round2(normX * areaWidth);
-      const yMeters = round2(normY * areaHeight);
-
-      if (placementMode === 'tracked') {
-        setTrackedNode({ x: xMeters, y: yMeters });
-      } else {
+      if (draggingTarget.type === 'tracked') {
+        setTrackedNode(pos);
+      } else if (draggingTarget.type === 'anchor') {
         setAnchors((prev) =>
           prev.map((a) =>
-            a.id === selectedAnchorId ? { ...a, x: xMeters, y: yMeters } : a
+            a.id === draggingTarget.id ? { ...a, x: pos.x, y: pos.y } : a
           )
         );
       }
       setSimResult(null);
     },
-    [areaWidth, areaHeight, placementMode, selectedAnchorId]
+    [draggingTarget, clientToMeters]
   );
+
+  const stopDrag = useCallback((e) => {
+    if (!draggingTarget) return;
+    if (svgRef.current && svgRef.current.releasePointerCapture) {
+      try {
+        svgRef.current.releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignore if pointer was not captured
+      }
+    }
+    setDraggingTarget(null);
+  }, [draggingTarget]);
 
   // Run Two-Ray simulation for all anchor nodes
   const handleSimulate = useCallback(
@@ -258,18 +389,11 @@ export default function SpatialSimulator({
     );
   }, [simResult]);
 
-  // SVG geometry helpers
-  const vbWidth = 700;
-  const vbHeight = 500;
-  const padLeft = 52;
-  const padRight = 24;
-  const padTop = 24;
-  const padBottom = 42;
-  const plotW = vbWidth - padLeft - padRight;
-  const plotH = vbHeight - padTop - padBottom;
-
-  const toSvgX = (x) => padLeft + (clamp(parseFloat(x) || 0, 0, areaWidth) / areaWidth) * plotW;
-  const toSvgY = (y) => padTop + (1 - clamp(parseFloat(y) || 0, 0, areaHeight) / areaHeight) * plotH;
+  const toSvgX = (x) =>
+    padLeft + (clamp(parseFloat(x) || 0, 0, areaWidth) / areaWidth) * plotW;
+  const toSvgY = (y) =>
+    padTop +
+    (1 - clamp(parseFloat(y) || 0, 0, areaHeight) / areaHeight) * plotH;
 
   const gridTicks = [0, 0.25, 0.5, 0.75, 1];
 
@@ -279,25 +403,32 @@ export default function SpatialSimulator({
   return (
     <div className="layout">
       <aside className="sidebar">
-        <div className="sidebar-tabs">
+        <div className="sidebar-tabs spatial-sidebar-tabs">
           <button
             type="button"
-            className={`sidebar-tab ${sidebarTab === 'nodes' ? 'active' : ''}`}
-            onClick={() => setSidebarTab('nodes')}
+            className={`sidebar-tab ${sidebarTab === 'source' ? 'active' : ''}`}
+            onClick={() => setSidebarTab('source')}
           >
-            Área e Nós
+            Área e Fonte
           </button>
           <button
             type="button"
-            className={`sidebar-tab ${sidebarTab === 'model' ? 'active' : ''}`}
-            onClick={() => setSidebarTab('model')}
+            className={`sidebar-tab ${sidebarTab === 'ground' ? 'active' : ''}`}
+            onClick={() => setSidebarTab('ground')}
           >
-            Modelo 2 Raios
+            Solo e n
+          </button>
+          <button
+            type="button"
+            className={`sidebar-tab ${sidebarTab === 'antennas' ? 'active' : ''}`}
+            onClick={() => setSidebarTab('antennas')}
+          >
+            Antenas
           </button>
         </div>
 
         <form onSubmit={handleSimulate}>
-          {sidebarTab === 'nodes' && (
+          {sidebarTab === 'source' && (
             <>
               <p className="section-title">Área Retangular</p>
               <div className="coord-row">
@@ -307,7 +438,7 @@ export default function SpatialSimulator({
                     id="areaWidth"
                     type="number"
                     min="1"
-                    step="1"
+                    step="any"
                     value={areaSize.width}
                     onChange={(e) => {
                       setAreaSize((prev) => ({ ...prev, width: e.target.value }));
@@ -321,10 +452,13 @@ export default function SpatialSimulator({
                     id="areaHeight"
                     type="number"
                     min="1"
-                    step="1"
+                    step="any"
                     value={areaSize.height}
                     onChange={(e) => {
-                      setAreaSize((prev) => ({ ...prev, height: e.target.value }));
+                      setAreaSize((prev) => ({
+                        ...prev,
+                        height: e.target.value,
+                      }));
                       setSimResult(null);
                     }}
                   />
@@ -340,9 +474,11 @@ export default function SpatialSimulator({
                     type="number"
                     min="0"
                     max={areaWidth}
-                    step="0.1"
+                    step="0.01"
                     value={trackedNode.x}
-                    onChange={(e) => handleTrackedCoordChange('x', e.target.value)}
+                    onChange={(e) =>
+                      handleTrackedCoordChange('x', e.target.value)
+                    }
                   />
                 </div>
                 <div className="coord-field">
@@ -352,14 +488,245 @@ export default function SpatialSimulator({
                     type="number"
                     min="0"
                     max={areaHeight}
-                    step="0.1"
+                    step="0.01"
                     value={trackedNode.y}
-                    onChange={(e) => handleTrackedCoordChange('y', e.target.value)}
+                    onChange={(e) =>
+                      handleTrackedCoordChange('y', e.target.value)
+                    }
                   />
                 </div>
               </div>
 
-              <p className="section-title">Antenas Receptoras (Anchor Nodes)</p>
+              <ParameterInput
+                id="sp-Pt"
+                label="Potência de transmissão (Pt)"
+                unit="dBm"
+                value={params.Pt}
+                onChange={(v) => {
+                  onParamChange('Pt', v);
+                  setSimResult(null);
+                }}
+                tooltip="Potência do sinal emitido pela fonte (Tracked Node), em dBm."
+              />
+
+              <ParameterInput
+                id="sp-Gt"
+                label="Ganho do transmissor (Gt)"
+                unit="dB"
+                value={params.Gt}
+                onChange={(v) => {
+                  onParamChange('Gt', v);
+                  setSimResult(null);
+                }}
+                tooltip="Ganho da antena transmissora da fonte em relação a uma antena isotrópica."
+              />
+
+              <ParameterInput
+                id="sp-ht"
+                label="Altura da fonte (ht)"
+                unit="m"
+                value={params.ht}
+                onChange={(v) => {
+                  onParamChange('ht', v);
+                  setSimResult(null);
+                }}
+                tooltip="Altura da fonte de emissão em relação ao solo."
+              />
+
+              <ParameterInput
+                id="sp-f"
+                label="Frequência de operação (f)"
+                unit="Hz"
+                value={params.f}
+                onChange={(v) => {
+                  onParamChange('f', v);
+                  setSimResult(null);
+                }}
+                tooltip="Frequência do sinal emitido pela fonte."
+              />
+            </>
+          )}
+
+          {sidebarTab === 'ground' && (
+            <>
+              <p className="section-title">Propriedades do Solo</p>
+              <ParameterInput
+                id="sp-eps"
+                label="Permissividade relativa (εr)"
+                unit="—"
+                value={params.eps}
+                onChange={(v) => {
+                  onParamChange('eps', v);
+                  setSimResult(null);
+                }}
+                tooltip="Permissividade elétrica relativa do solo."
+              />
+
+              <ParameterInput
+                id="sp-mu"
+                label="Permeabilidade magnética (μr)"
+                unit="—"
+                value={params.mu}
+                onChange={(v) => {
+                  onParamChange('mu', v);
+                  setSimResult(null);
+                }}
+                tooltip="Permeabilidade magnética relativa do solo."
+              />
+
+              <ParameterInput
+                id="sp-sigma"
+                label="Condutividade elétrica (σ)"
+                unit="S/m"
+                value={params.sigma}
+                onChange={(v) => {
+                  onParamChange('sigma', v);
+                  setSimResult(null);
+                }}
+                tooltip="Condutividade elétrica do solo em Siemens por metro."
+              />
+
+              <ParameterInput
+                id="sp-s"
+                label="Rugosidade do terreno (s)"
+                unit="m"
+                value={params.s}
+                onChange={(v) => {
+                  onParamChange('s', v);
+                  setSimResult(null);
+                }}
+                tooltip="Desvio padrão da altura das irregularidades do terreno."
+              />
+
+              <p className="section-title">Expoente de perda de percurso (n)</p>
+              <div className="n-mode-selector">
+                <button
+                  type="button"
+                  className={`n-mode-btn ${nMode === 'reference' ? 'active' : ''}`}
+                  onClick={() => handleModeChange('reference')}
+                >
+                  Referência
+                </button>
+                <button
+                  type="button"
+                  className={`n-mode-btn ${nMode === 'custom' ? 'active' : ''}`}
+                  onClick={() => handleModeChange('custom')}
+                >
+                  Personalizado
+                </button>
+              </div>
+
+              {nMode === 'reference' && (
+                <>
+                  <label className="propagation-label" htmlFor="sp-environment">
+                    Ambiente de propagação
+                  </label>
+                  <select
+                    id="sp-environment"
+                    className="propagation-select"
+                    value={environment}
+                    onChange={(e) => handleEnvironmentChange(e.target.value)}
+                  >
+                    {Object.entries(ENVIRONMENTS).map(([key, env]) => (
+                      <option key={key} value={key}>
+                        {env.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  <div className="n-reference-info">
+                    {selectedEnvironment.min === selectedEnvironment.max ? (
+                      <>
+                        <span>Valor de referência</span>
+                        <strong>n = {selectedEnvironment.value}</strong>
+                      </>
+                    ) : (
+                      <>
+                        <span>Intervalo de referência</span>
+                        <strong>
+                          {selectedEnvironment.min} ≤ n ≤{' '}
+                          {selectedEnvironment.max}
+                        </strong>
+                        <label
+                          className="propagation-label"
+                          htmlFor="sp-referenceN"
+                        >
+                          Escolha o valor de n
+                        </label>
+                        <input
+                          id="sp-referenceN"
+                          className="propagation-input"
+                          type="number"
+                          min={selectedEnvironment.min}
+                          max={selectedEnvironment.max}
+                          step="0.01"
+                          value={params.n}
+                          onChange={(e) =>
+                            handleReferenceValueChange(e.target.value)
+                          }
+                        />
+                      </>
+                    )}
+                  </div>
+                </>
+              )}
+
+              {nMode === 'custom' && (
+                <>
+                  <label className="propagation-label" htmlFor="sp-customN">
+                    Valor personalizado de n
+                  </label>
+                  <input
+                    id="sp-customN"
+                    className="propagation-input"
+                    type="number"
+                    min="0.1"
+                    max="10"
+                    step="0.01"
+                    value={params.n}
+                    onChange={(e) => {
+                      onParamChange('n', e.target.value);
+                      setSimResult(null);
+                    }}
+                  />
+                </>
+              )}
+
+              <div className="n-current-value">
+                <span>Valor atual de n</span>
+                <strong>{Number(params.n).toFixed(2)}</strong>
+              </div>
+            </>
+          )}
+
+          {sidebarTab === 'antennas' && (
+            <>
+              <p className="section-title">Parâmetros das Antenas Receptoras</p>
+              <ParameterInput
+                id="sp-Gr"
+                label="Ganho do receptor (Gr)"
+                unit="dB"
+                value={params.Gr}
+                onChange={(v) => {
+                  onParamChange('Gr', v);
+                  setSimResult(null);
+                }}
+                tooltip="Ganho das antenas receptoras (Anchor Nodes) em relação a uma antena isotrópica."
+              />
+
+              <ParameterInput
+                id="sp-hr"
+                label="Altura das antenas receptoras (hr)"
+                unit="m"
+                value={params.hr}
+                onChange={(v) => {
+                  onParamChange('hr', v);
+                  setSimResult(null);
+                }}
+                tooltip="Altura das antenas receptoras (Anchor Nodes) em relação ao solo."
+              />
+
+              <p className="section-title">Coordenadas dos Anchor Nodes</p>
               <div className="anchor-count-row">
                 <label htmlFor="anchorCount">Número de antenas:</label>
                 <input
@@ -374,157 +741,34 @@ export default function SpatialSimulator({
               </div>
 
               <div className="anchor-list">
-                {anchors.map((anchor) => {
-                  const isSelected =
-                    placementMode === 'anchor' && selectedAnchorId === anchor.id;
-                  return (
-                    <div
-                      key={anchor.id}
-                      className={`anchor-item ${isSelected ? 'selected' : ''}`}
-                    >
-                      <button
-                        type="button"
-                        className="anchor-badge"
-                        title={`Selecionar ${anchor.label} para posicionar no clique`}
-                        onClick={() => {
-                          setPlacementMode('anchor');
-                          setSelectedAnchorId(anchor.id);
-                        }}
-                      >
-                        {anchor.label}
-                      </button>
-                      <input
-                        type="number"
-                        aria-label={`${anchor.label} X`}
-                        min="0"
-                        max={areaWidth}
-                        step="0.1"
-                        value={anchor.x}
-                        onChange={(e) =>
-                          handleAnchorCoordChange(anchor.id, 'x', e.target.value)
-                        }
-                      />
-                      <input
-                        type="number"
-                        aria-label={`${anchor.label} Y`}
-                        min="0"
-                        max={areaHeight}
-                        step="0.1"
-                        value={anchor.y}
-                        onChange={(e) =>
-                          handleAnchorCoordChange(anchor.id, 'y', e.target.value)
-                        }
-                      />
-                    </div>
-                  );
-                })}
+                {anchors.map((anchor) => (
+                  <div key={anchor.id} className="anchor-item">
+                    <span className="anchor-badge">{anchor.label}</span>
+                    <input
+                      type="number"
+                      aria-label={`${anchor.label} X`}
+                      min="0"
+                      max={areaWidth}
+                      step="0.01"
+                      value={anchor.x}
+                      onChange={(e) =>
+                        handleAnchorCoordChange(anchor.id, 'x', e.target.value)
+                      }
+                    />
+                    <input
+                      type="number"
+                      aria-label={`${anchor.label} Y`}
+                      min="0"
+                      max={areaHeight}
+                      step="0.01"
+                      value={anchor.y}
+                      onChange={(e) =>
+                        handleAnchorCoordChange(anchor.id, 'y', e.target.value)
+                      }
+                    />
+                  </div>
+                ))}
               </div>
-            </>
-          )}
-
-          {sidebarTab === 'model' && (
-            <>
-              <p className="section-title">Parâmetros do Modelo de Dois Raios</p>
-              <ParameterInput
-                id="sp-Pt"
-                label="Potência de transmissão (Pt)"
-                unit="dBm"
-                value={params.Pt}
-                onChange={(v) => {
-                  onParamChange('Pt', v);
-                  setSimResult(null);
-                }}
-              />
-              <ParameterInput
-                id="sp-Gt"
-                label="Ganho do transmissor (Gt)"
-                unit="dB"
-                value={params.Gt}
-                onChange={(v) => {
-                  onParamChange('Gt', v);
-                  setSimResult(null);
-                }}
-              />
-              <ParameterInput
-                id="sp-Gr"
-                label="Ganho do receptor (Gr)"
-                unit="dB"
-                value={params.Gr}
-                onChange={(v) => {
-                  onParamChange('Gr', v);
-                  setSimResult(null);
-                }}
-              />
-              <ParameterInput
-                id="sp-ht"
-                label="Altura do transmissor (ht)"
-                unit="m"
-                value={params.ht}
-                onChange={(v) => {
-                  onParamChange('ht', v);
-                  setSimResult(null);
-                }}
-              />
-              <ParameterInput
-                id="sp-hr"
-                label="Altura do receptor (hr)"
-                unit="m"
-                value={params.hr}
-                onChange={(v) => {
-                  onParamChange('hr', v);
-                  setSimResult(null);
-                }}
-              />
-              <ParameterInput
-                id="sp-f"
-                label="Frequência (f)"
-                unit="Hz"
-                value={params.f}
-                onChange={(v) => {
-                  onParamChange('f', v);
-                  setSimResult(null);
-                }}
-              />
-              <ParameterInput
-                id="sp-eps"
-                label="Permissividade relativa (εr)"
-                unit="—"
-                value={params.eps}
-                onChange={(v) => {
-                  onParamChange('eps', v);
-                  setSimResult(null);
-                }}
-              />
-              <ParameterInput
-                id="sp-sigma"
-                label="Condutividade elétrica (σ)"
-                unit="S/m"
-                value={params.sigma}
-                onChange={(v) => {
-                  onParamChange('sigma', v);
-                  setSimResult(null);
-                }}
-              />
-              <ParameterInput
-                id="sp-s"
-                label="Rugosidade do terreno (s)"
-                unit="m"
-                value={params.s}
-                onChange={(v) => {
-                  onParamChange('s', v);
-                  setSimResult(null);
-                }}
-              />
-              <ParameterInput
-                id="sp-n"
-                label="Expoente de perda (n)"
-                unit="—"
-                value={params.n}
-                onChange={(v) => {
-                  onParamChange('n', v);
-                  setSimResult(null);
-                }}
-              />
             </>
           )}
 
@@ -567,48 +811,14 @@ export default function SpatialSimulator({
 
         {/* Interactive Rectangular Area */}
         <div className="spatial-card">
-          <div className="spatial-toolbar">
-            <div className="mode-toggle">
-              <button
-                type="button"
-                className={`mode-btn ${placementMode === 'tracked' ? 'active tracked' : ''}`}
-                onClick={() => setPlacementMode('tracked')}
-              >
-                🎯 Posicionar Fonte (Tracked Node)
-              </button>
-              <button
-                type="button"
-                className={`mode-btn ${placementMode === 'anchor' ? 'active anchor' : ''}`}
-                onClick={() => setPlacementMode('anchor')}
-              >
-                📡 Posicionar Antena (Anchor)
-              </button>
-            </div>
-
-            {placementMode === 'anchor' && (
-              <div className="anchor-selector">
-                <label htmlFor="activeAnchorSelect">Antena ativa:</label>
-                <select
-                  id="activeAnchorSelect"
-                  value={selectedAnchorId}
-                  onChange={(e) => setSelectedAnchorId(Number(e.target.value))}
-                >
-                  {anchors.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.label} ({Number(a.x).toFixed(1)} m, {Number(a.y).toFixed(1)} m)
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-          </div>
-
           <div className="spatial-canvas-wrap">
             <svg
               ref={svgRef}
               viewBox={`0 0 ${vbWidth} ${vbHeight}`}
-              className="spatial-svg"
-              onClick={handleAreaClick}
+              className={`spatial-svg ${draggingTarget ? 'dragging' : ''}`}
+              onPointerMove={handlePointerMove}
+              onPointerUp={stopDrag}
+              onPointerCancel={stopDrag}
             >
               {/* Plot background */}
               <rect
@@ -675,7 +885,9 @@ export default function SpatialSimulator({
               {anchors.map((anchor) => {
                 const ax = toSvgX(anchor.x);
                 const ay = toSvgY(anchor.y);
-                const simAnchor = simResult?.anchors.find((s) => s.id === anchor.id);
+                const simAnchor = simResult?.anchors.find(
+                  (s) => s.id === anchor.id
+                );
                 const midX = (txSvgX + ax) / 2;
                 const midY = (txSvgY + ay) / 2;
 
@@ -695,55 +907,61 @@ export default function SpatialSimulator({
                         textAnchor="middle"
                         className="spatial-link-label"
                       >
-                        {simAnchor.distance.toFixed(1)} m
+                        {simAnchor.distance.toFixed(2)} m
                       </text>
                     )}
                   </g>
                 );
               })}
 
-              {/* Tracked Node (Signal Source) */}
-              <g className="spatial-tracked-node">
-                <circle cx={txSvgX} cy={txSvgY} r="14" className="tracked-pulse" />
-                <circle cx={txSvgX} cy={txSvgY} r="7" className="tracked-dot" />
+              {/* Tracked Node (Signal Source) — draggable */}
+              <g
+                className="spatial-tracked-node draggable-node"
+                onPointerDown={(e) => startDrag(e, { type: 'tracked' })}
+              >
+                <circle cx={txSvgX} cy={txSvgY} r="15" className="tracked-pulse" />
+                <circle cx={txSvgX} cy={txSvgY} r="8" className="tracked-dot" />
                 <text
                   x={txSvgX}
-                  y={txSvgY - 14}
+                  y={txSvgY - 16}
                   textAnchor="middle"
                   className="tracked-label"
                 >
-                  Fonte ({Number(trackedNode.x).toFixed(1)}, {Number(trackedNode.y).toFixed(1)})
+                  Fonte ({Number(trackedNode.x).toFixed(2)},{' '}
+                  {Number(trackedNode.y).toFixed(2)})
                 </text>
               </g>
 
-              {/* Anchor Nodes (Receiver Antennas) */}
+              {/* Anchor Nodes (Receiver Antennas) — draggable */}
               {anchors.map((anchor) => {
                 const ax = toSvgX(anchor.x);
                 const ay = toSvgY(anchor.y);
-                const simAnchor = simResult?.anchors.find((s) => s.id === anchor.id);
-                const isBest = strongestAnchor && strongestAnchor.id === anchor.id;
-                const isSelected =
-                  placementMode === 'anchor' && selectedAnchorId === anchor.id;
+                const simAnchor = simResult?.anchors.find(
+                  (s) => s.id === anchor.id
+                );
+                const isBest =
+                  strongestAnchor && strongestAnchor.id === anchor.id;
+                const isDragging =
+                  draggingTarget?.type === 'anchor' &&
+                  draggingTarget.id === anchor.id;
 
                 return (
                   <g
                     key={`node-${anchor.id}`}
-                    className="spatial-anchor-node"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setPlacementMode('anchor');
-                      setSelectedAnchorId(anchor.id);
-                    }}
+                    className="spatial-anchor-node draggable-node"
+                    onPointerDown={(e) =>
+                      startDrag(e, { type: 'anchor', id: anchor.id })
+                    }
                   >
                     <circle
                       cx={ax}
                       cy={ay}
-                      r={isSelected ? 12 : 9}
-                      className={`anchor-dot ${isBest ? 'best' : ''} ${isSelected ? 'selected' : ''}`}
+                      r={isDragging ? 13 : 10}
+                      className={`anchor-dot ${isBest ? 'best' : ''} ${isDragging ? 'selected' : ''}`}
                     />
                     <text
                       x={ax}
-                      y={ay + 4}
+                      y={ay + 3.5}
                       textAnchor="middle"
                       className="anchor-dot-text"
                     >
@@ -753,9 +971,9 @@ export default function SpatialSimulator({
                     {simAnchor && (
                       <g transform={`translate(${ax}, ${ay + 22})`}>
                         <rect
-                          x="-38"
+                          x="-40"
                           y="-11"
-                          width="76"
+                          width="80"
                           height="18"
                           rx="5"
                           className={`anchor-pr-pill ${isBest ? 'best' : ''}`}
@@ -766,7 +984,7 @@ export default function SpatialSimulator({
                           textAnchor="middle"
                           className="anchor-pr-text"
                         >
-                          {simAnchor.Pr.toFixed(1)} dBm
+                          {simAnchor.Pr.toFixed(2)} dBm
                         </text>
                       </g>
                     )}
@@ -777,9 +995,9 @@ export default function SpatialSimulator({
           </div>
 
           <p className="hint">
-            Clique na área retangular para posicionar a{' '}
-            <strong>{placementMode === 'tracked' ? 'Fonte (Tracked Node)' : `Antena ${anchors.find((a) => a.id === selectedAnchorId)?.label ?? ''}`}</strong>{' '}
-            ou edite as coordenadas na barra lateral.
+            Segure e arraste a <strong>Fonte (Tracked Node)</strong> ou qualquer{' '}
+            <strong>Antena (A1, A2...)</strong> com o mouse dentro da área
+            retangular, ou ajuste as coordenadas na barra lateral.
           </p>
         </div>
 
@@ -794,7 +1012,9 @@ export default function SpatialSimulator({
 
           {!simResult ? (
             <p className="results-empty">
-              Posicione a fonte e as antenas e clique em <strong>⚡ Simular</strong> para calcular a potência recebida em cada antena.
+              Posicione a fonte e as antenas e clique em{' '}
+              <strong>⚡ Simular</strong> para calcular a potência recebida em
+              cada antena.
             </p>
           ) : (
             <div className="results-table-wrap">
@@ -811,7 +1031,8 @@ export default function SpatialSimulator({
                 </thead>
                 <tbody>
                   {simResult.anchors.map((a) => {
-                    const isBest = strongestAnchor && strongestAnchor.id === a.id;
+                    const isBest =
+                      strongestAnchor && strongestAnchor.id === a.id;
                     return (
                       <tr key={a.id} className={isBest ? 'best-row' : ''}>
                         <td>
@@ -822,7 +1043,9 @@ export default function SpatialSimulator({
                         </td>
                         <td>{a.distance.toFixed(2)} m</td>
                         <td className="pr-cell">
-                          {Number.isFinite(a.Pr) ? `${a.Pr.toFixed(2)} dBm` : '−∞ dBm'}
+                          {Number.isFinite(a.Pr)
+                            ? `${a.Pr.toFixed(2)} dBm`
+                            : '−∞ dBm'}
                         </td>
                         <td>{a.F.toFixed(4)}</td>
                         <td>{a.Gamma.toFixed(4)}</td>
