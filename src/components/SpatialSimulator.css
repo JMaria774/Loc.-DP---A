@@ -66,48 +66,74 @@
 .anchor-list {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
-  max-height: 280px;
+  gap: 0.55rem;
+  max-height: 360px;
   overflow-y: auto;
   padding-right: 0.2rem;
 }
 
-.anchor-item {
-  display: grid;
-  grid-template-columns: 44px 1fr 1fr;
-  gap: 0.4rem;
-  align-items: center;
-  padding: 0.3rem;
-  border-radius: 8px;
+.anchor-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.55rem;
+  border-radius: 9px;
   border: 1px solid var(--border);
   background: var(--bg);
 }
 
-.anchor-item.selected {
-  border-color: var(--accent);
+.anchor-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.anchor-default-tag {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+
+.anchor-fields-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem;
+}
+
+.anchor-mini-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.anchor-mini-field span {
+  font-size: 0.68rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.anchor-mini-field input {
+  width: 100%;
+  padding: 0.32rem 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
   background: var(--input-bg);
+  color: var(--text);
+  font-size: 0.8rem;
 }
 
 .anchor-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0.35rem 0.25rem;
+  padding: 0.22rem 0.55rem;
   border-radius: 6px;
   background: var(--accent);
   color: #fff;
   font-size: 0.76rem;
   font-weight: 700;
-}
-
-.anchor-item input {
-  width: 100%;
-  padding: 0.35rem 0.45rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--input-bg);
-  color: var(--text);
-  font-size: 0.8rem;
 }
 
 /* Main interactive area card */
